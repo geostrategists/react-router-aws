@@ -1,10 +1,9 @@
-import { readableStreamToString } from "@react-router/node";
 import type { ALBEvent, ALBEventHeaders, ALBResult } from "aws-lambda";
 import { URLSearchParams } from "url";
 
-import { isBinaryType } from "../binaryTypes";
 import { resolveHost } from "./host";
 import type { GetHostFunction, ReactRouterAdapter } from "./index";
+import { encodeResponseBody } from "./response-body";
 
 function createReactRouterRequestALB(event: ALBEvent, getHost?: GetHostFunction<ALBEvent>): Request {
   const headers = event?.headers || {};
@@ -40,17 +39,7 @@ function createReactRouterHeadersALB(requestHeaders: ALBEventHeaders): Headers {
 }
 
 async function sendReactRouterResponseALB(nodeResponse: Response): Promise<ALBResult> {
-  const contentType = nodeResponse.headers.get("Content-Type");
-  const isBase64Encoded = isBinaryType(contentType);
-  let body: string | undefined;
-
-  if (nodeResponse.body) {
-    if (isBase64Encoded) {
-      body = await readableStreamToString(nodeResponse.body, "base64");
-    } else {
-      body = await nodeResponse.text();
-    }
-  }
+  const { body, isBase64Encoded } = await encodeResponseBody(nodeResponse);
 
   return {
     statusCode: nodeResponse.status,
