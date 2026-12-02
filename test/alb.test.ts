@@ -1,4 +1,6 @@
 import type { ALBEvent } from "aws-lambda";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 
 import { htmlResponse, redirectResponse, invokeHandlerWithRRMock } from "./utils";
@@ -145,5 +147,41 @@ describe("ALB response handling", () => {
         isBase64Encoded: true,
       },
     );
+  });
+
+  // examples from remix-run/react-router#15814
+  it.each(["video/mp4", "image/x-icon", "Image/JPEG"])(
+    "handles resource routes with binary data sent as %s",
+    async (contentType) => {
+      const image = await readFile(join(import.meta.dirname, "554828.jpeg"));
+      const res = await invokeHandlerWithRRMock(
+        "createALBRequestHandler",
+        () => new Response(image, { headers: { "content-type": contentType } }),
+        albEvent("/image"),
+      );
+      expect(res).toStrictEqual({
+        statusCode: 200,
+        headers: { "content-type": contentType },
+        body: image.toString("base64"),
+        isBase64Encoded: true,
+      });
+    },
+  );
+
+  it.each([
+    ["utf-8 text", "caf\u00e9 \ud83d\udc4b"],
+    ["a byte order mark", "\ufeffname,city\nZo\u00eb,Kyiv\n"],
+  ])("handles resource routes with %s", async (_, text) => {
+    const res = await invokeHandlerWithRRMock(
+      "createALBRequestHandler",
+      () => new Response(text, { headers: { "content-type": "text/csv; charset=utf-8" } }),
+      albEvent("/export.csv"),
+    );
+    expect(res).toStrictEqual({
+      statusCode: 200,
+      headers: { "content-type": "text/csv; charset=utf-8" },
+      body: text,
+      isBase64Encoded: false,
+    });
   });
 });

@@ -1,13 +1,12 @@
-import { readableStreamToString } from "@react-router/node";
 import type {
   APIGatewayProxyEventHeaders,
   APIGatewayProxyEventV2,
   APIGatewayProxyStructuredResultV2,
 } from "aws-lambda";
 
-import { isBinaryType } from "../binaryTypes";
 import { resolveHost } from "./host";
 import type { GetHostFunction, ReactRouterAdapter } from "./index";
+import { encodeResponseBody } from "./response-body";
 
 export function createReactRouterRequestAPIGateywayV2(
   event: APIGatewayProxyEventV2,
@@ -75,19 +74,11 @@ export function extractAPIGatewayV2ResponseMetadata(nodeResponse: Response): {
 
 async function sendReactRouterResponseAPIGatewayV2(nodeResponse: Response): Promise<APIGatewayProxyStructuredResultV2> {
   const result: APIGatewayProxyStructuredResultV2 = extractAPIGatewayV2ResponseMetadata(nodeResponse);
-
-  const contentType = nodeResponse.headers.get("Content-Type");
-
-  result.isBase64Encoded = isBinaryType(contentType);
-
-  if (nodeResponse.body) {
-    if (result.isBase64Encoded) {
-      result.body = await readableStreamToString(nodeResponse.body, "base64");
-    } else {
-      result.body = await nodeResponse.text();
-    }
+  const { body, isBase64Encoded } = await encodeResponseBody(nodeResponse);
+  result.isBase64Encoded = isBase64Encoded;
+  if (body !== undefined) {
+    result.body = body;
   }
-
   return result;
 }
 
