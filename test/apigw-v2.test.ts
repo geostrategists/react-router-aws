@@ -1,4 +1,6 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { htmlResponse, invokeHandlerWithRRMock, redirectResponse } from "./utils";
@@ -238,6 +240,44 @@ describe("API Gateway v2 response handling", () => {
       body: "<html>ok</html>",
       isBase64Encoded: false,
       cookies: ["a=1; Path=/"],
+    });
+  });
+
+  // examples from remix-run/react-router#15814
+  it.each(["video/mp4", "image/x-icon", "Image/JPEG"])(
+    "handles resource routes with binary data sent as %s",
+    async (contentType) => {
+      const image = await readFile(join(import.meta.dirname, "554828.jpeg"));
+      const res = await invokeHandlerWithRRMock(
+        "createAPIGatewayV2RequestHandler",
+        () => new Response(image, { headers: { "content-type": contentType } }),
+        apiGatewayV2Event("/image"),
+      );
+      expect(res).toStrictEqual({
+        statusCode: 200,
+        headers: { "content-type": contentType },
+        cookies: [],
+        body: image.toString("base64"),
+        isBase64Encoded: true,
+      });
+    },
+  );
+
+  it.each([
+    ["utf-8 text", "caf\u00e9 \ud83d\udc4b"],
+    ["a byte order mark", "\ufeffname,city\nZo\u00eb,Kyiv\n"],
+  ])("handles resource routes with %s", async (_, text) => {
+    const res = await invokeHandlerWithRRMock(
+      "createAPIGatewayV2RequestHandler",
+      () => new Response(text, { headers: { "content-type": "text/csv; charset=utf-8" } }),
+      apiGatewayV2Event("/export.csv"),
+    );
+    expect(res).toStrictEqual({
+      statusCode: 200,
+      headers: { "content-type": "text/csv; charset=utf-8" },
+      cookies: [],
+      body: text,
+      isBase64Encoded: false,
     });
   });
 });
